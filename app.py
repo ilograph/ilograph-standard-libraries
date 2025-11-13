@@ -205,9 +205,6 @@ async def api_diagram_svg(name: str):
     return HTMLResponse(svg)
 
 
-@app.get('/diagram.svg')dump(doc, default_flow_style=False, sort_keys=False))
-
-
 @app.get('/diagram.svg')
 async def get_svg():
     if DIAGRAM_SVG.exists():
