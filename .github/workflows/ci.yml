@@ -22,13 +22,20 @@ jobs:
       - name: YAML lint
         run: |
           yamllint -f parsable aws.ilograph
-      - name: Generate diagram
+      - name: Generate diagrams
         run: |
           python generate_diagram.py --png
-      - name: Upload artifact
+          python generate_all.py
+      - name: Verify app imports
+        run: |
+          python -c "import app; print('✓ app.py imports successfully')"
+      - name: Upload diagrams artifact
         uses: actions/upload-artifact@v4
         with:
           name: diagrams
           path: |
             diagram.svg
             diagram.png
+            diagrams/
+          retention-days: 30
+

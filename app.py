@@ -5,6 +5,7 @@ Features:
 - Simple web UI to send natural-language requests.
 - Rule-based NL parsing with optional OpenAI fallback (set OPENAI_API_KEY).
 - Endpoints to list resources and trigger diagram generation.
+- Diagram editor with drag-and-drop, custom shapes, and connectors.
 """
 import os
 import subprocess
@@ -16,6 +17,8 @@ from fastapi import FastAPI, Request, Form, BackgroundTasks
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+
+from diagram_editor import save_diagram, load_diagram, list_diagrams, delete_diagram, export_diagram_svg
 
 try:
     import openai
@@ -164,7 +167,45 @@ def _save_resources(resources):
     """Write resources back to aws.ilograph (YAML)."""
     import yaml
     doc = {"resources": resources}
-    SRC.write_text(yaml.dump(doc, default_flow_style=False, sort_keys=False))
+@app.get('/editor', response_class=HTMLResponse)
+async def editor(request: Request):
+    return templates.TemplateResponse("editor.html", {"request": request})
+
+
+@app.get('/api/diagrams')
+async def api_list_diagrams():
+    return JSONResponse({"diagrams": list_diagrams()})
+
+
+@app.post('/api/diagrams/{name}')
+async def api_save_diagram(name: str, request: Request):
+    data = await request.json()
+    result = save_diagram(name, data)
+    return JSONResponse(result)
+
+
+@app.get('/api/diagrams/{name}')
+async def api_load_diagram(name: str):
+    data = load_diagram(name)
+    return JSONResponse(data)
+
+
+@app.delete('/api/diagrams/{name}')
+async def api_delete_diagram(name: str):
+    result = delete_diagram(name)
+    return JSONResponse(result)
+
+
+@app.get('/api/diagrams/{name}/svg')
+async def api_diagram_svg(name: str):
+    data = load_diagram(name)
+    if not data:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    svg = export_diagram_svg(data)
+    return HTMLResponse(svg)
+
+
+@app.get('/diagram.svg')dump(doc, default_flow_style=False, sort_keys=False))
 
 
 @app.get('/diagram.svg')

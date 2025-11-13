@@ -1,0 +1,397 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Ilograph Diagram Editor</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { font-family: Arial, Helvetica, sans-serif; margin: 0; background: #f0f0f0; }
+      .container { display: flex; height: 100vh; }
+      .sidebar { width: 250px; background: white; border-right: 1px solid #ddd; padding: 12px; overflow-y: auto; }
+      .canvas-area { flex: 1; position: relative; background: white; margin: 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+      .toolbar { background: #f5f5f5; padding: 12px; border-bottom: 1px solid #ddd; display: flex; gap: 8px; align-items: center; }
+      
+      h3 { margin-top: 0; }
+      .section { margin-bottom: 20px; }
+      .section-title { font-weight: bold; font-size: 12px; color: #666; margin-bottom: 8px; text-transform: uppercase; }
+      
+      button { padding: 8px 12px; margin: 4px 0; background: #0066cc; color: white; border: none; border-radius: 4px; cursor: pointer; width: 100%; text-align: left; }
+      button:hover { background: #0052a3; }
+      button.tool { margin: 4px 2px; width: auto; padding: 6px 10px; }
+      button.danger { background: #cc3333; }
+      button.danger:hover { background: #aa2222; }
+      button.secondary { background: #666; }
+      button.secondary:hover { background: #555; }
+      
+      input, select { padding: 8px; margin: 4px 0; display: block; width: 100%; border: 1px solid #ccc; border-radius: 4px; }
+      label { display: block; font-weight: bold; margin-top: 8px; font-size: 12px; }
+      
+      svg { cursor: pointer; width: 100%; height: 100%; }
+      .shape { cursor: move; transition: opacity 0.2s; }
+      .shape:hover { opacity: 0.8; }
+      .shape.selected { stroke: #0066cc !important; stroke-width: 3 !important; }
+      .shape-label { pointer-events: none; user-select: none; }
+      
+      .connector { cursor: default; }
+      .connector:hover { stroke-width: 3 !important; }
+      
+      .status { padding: 8px; background: #e8f4f8; border-radius: 4px; font-size: 12px; margin-top: 8px; }
+      .error { background: #ffe8e8; color: #cc0000; }
+      
+      .color-picker { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+      .color-sample { width: 30px; height: 30px; border-radius: 4px; cursor: pointer; border: 2px solid transparent; }
+      .color-sample:hover { border-color: #333; }
+      
+      #canvas { position: absolute; top: 0; left: 0; z-index: 1; }
+      #svg-canvas { position: absolute; top: 0; left: 0; z-index: 0; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="sidebar">
+        <h3>📐 Diagram Editor</h3>
+        
+        <div class="section">
+          <div class="section-title">Tools</div>
+          <button class="tool" id="tool-rect">🔲 Rectangle</button>
+          <button class="tool" id="tool-circle">● Circle</button>
+          <button class="tool" id="tool-diamond">◇ Diamond</button>
+          <button class="tool" id="tool-connector">─ Connector</button>
+          <button class="tool secondary" id="tool-select">✓ Select</button>
+        </div>
+
+        <div class="section">
+          <div class="section-title">Shape Props</div>
+          <label>Label:
+            <input type="text" id="shape-label" placeholder="e.g. EC2 Instance" />
+          </label>
+          <label>Color:</label>
+          <div class="color-picker">
+            <div class="color-sample" style="background:#CCCCCC" onclick="setColor('#CCCCCC')"></div>
+            <div class="color-sample" style="background:#E4750E" onclick="setColor('#E4750E')"></div>
+            <div class="color-sample" style="background:#DE2D34" onclick="setColor('#DE2D34')"></div>
+            <div class="color-sample" style="background:#7747D4" onclick="setColor('#7747D4')"></div>
+            <div class="color-sample" style="background:#D82C6C" onclick="setColor('#D82C6C')"></div>
+            <div class="color-sample" style="background:#448A27" onclick="setColor('#448A27')"></div>
+          </div>
+          <label>Width: <input type="number" id="shape-width" value="100" min="30" max="500" /></label>
+          <label>Height: <input type="number" id="shape-height" value="60" min="30" max="500" /></label>
+          <button id="update-shape">Update Shape</button>
+          <button id="delete-shape" class="danger">Delete Shape</button>
+        </div>
+
+        <div class="section">
+          <div class="section-title">File</div>
+          <label>Diagram Name:
+            <input type="text" id="diagram-name" placeholder="My Diagram" />
+          </label>
+          <button id="save-diagram">💾 Save</button>
+          <button id="load-diagram" class="secondary">📂 Load</button>
+          <button id="export-svg" class="secondary">📥 Export SVG</button>
+          <button id="clear-canvas" class="danger">🗑️ Clear</button>
+        </div>
+
+        <div class="section">
+          <div class="section-title">Saved Diagrams</div>
+          <ul id="saved-list" style="list-style: none; padding: 0; margin: 0;"></ul>
+        </div>
+
+        <div id="status" class="status"></div>
+      </div>
+
+      <div class="canvas-area">
+        <div class="toolbar">
+          <span style="flex: 1;">🎨 Drag & drop shapes | Press Delete to remove | Right-click for context</span>
+          <button id="zoom-in" class="tool">🔍+</button>
+          <button id="zoom-out" class="tool">🔍−</button>
+        </div>
+        <svg id="svg-canvas"></svg>
+      </div>
+    </div>
+
+    <script>
+    const canvas = document.getElementById('svg-canvas');
+    const sidebar = {
+      label: document.getElementById('shape-label'),
+      width: document.getElementById('shape-width'),
+      height: document.getElementById('shape-height'),
+      name: document.getElementById('diagram-name'),
+      status: document.getElementById('status'),
+    };
+
+    let currentTool = 'select';
+    let selectedShape = null;
+    let shapes = [];
+    let connectors = [];
+    let zoom = 1;
+    let colors = ['#CCCCCC', '#E4750E', '#DE2D34', '#7747D4', '#D82C6C', '#448A27'];
+    let currentColor = '#CCCCCC';
+    let draggingShape = null;
+    let dragOffset = { x: 0, y: 0 };
+    let connectorStart = null;
+
+    function status(msg, err = false) {
+      sidebar.status.textContent = msg;
+      sidebar.status.classList.toggle('error', err);
+    }
+
+    function setColor(c) { currentColor = c; }
+
+    // Tool selection
+    ['rect', 'circle', 'diamond', 'connector', 'select'].forEach(tool => {
+      document.getElementById(`tool-${tool}`).onclick = () => {
+        currentTool = tool;
+        status(`Tool: ${tool}`);
+        if (tool === 'select') canvas.style.cursor = 'default';
+        else if (tool === 'connector') canvas.style.cursor = 'crosshair';
+        else canvas.style.cursor = 'cell';
+      };
+    });
+
+    // Canvas click
+    canvas.onclick = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / zoom;
+      const y = (e.clientY - rect.top) / zoom;
+
+      if (currentTool === 'select') return;
+      if (currentTool === 'connector') {
+        if (!connectorStart) {
+          connectorStart = { x, y };
+          status('Click target shape to complete connector');
+        } else {
+          // Find shape at this point
+          const target = shapes.find(s => x >= s.x && x <= s.x + s.width && y >= s.y && y <= s.y + s.height);
+          if (target) {
+            connectors.push({
+              x1: connectorStart.x + 50,
+              y1: connectorStart.y + 30,
+              x2: target.x + 50,
+              y2: target.y + 30,
+            });
+            connectorStart = null;
+            draw();
+            status('Connector added');
+          }
+        }
+        return;
+      }
+
+      const w = parseInt(sidebar.width.value) || 100;
+      const h = parseInt(sidebar.height.value) || 60;
+      const id = `shape-${Date.now()}`;
+      shapes.push({
+        id,
+        type: currentTool,
+        x, y, width: w, height: h,
+        color: currentColor,
+        label: sidebar.label.value || currentTool,
+      });
+      draw();
+      status(`${currentTool} added`);
+    };
+
+    // Drag shapes
+    canvas.addEventListener('mousedown', (e) => {
+      if (currentTool !== 'select') return;
+      const svg = e.target.closest('g[data-shape-id]');
+      if (!svg) return;
+      const id = svg.getAttribute('data-shape-id');
+      const shape = shapes.find(s => s.id === id);
+      if (!shape) return;
+
+      draggingShape = shape;
+      const rect = canvas.getBoundingClientRect();
+      dragOffset.x = (e.clientX - rect.left) / zoom - shape.x;
+      dragOffset.y = (e.clientY - rect.top) / zoom - shape.y;
+      selectShape(shape);
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (!draggingShape) return;
+      const rect = canvas.getBoundingClientRect();
+      draggingShape.x = (e.clientX - rect.left) / zoom - dragOffset.x;
+      draggingShape.y = (e.clientY - rect.top) / zoom - dragOffset.y;
+      draw();
+    });
+
+    document.addEventListener('mouseup', () => {
+      draggingShape = null;
+    });
+
+    // Delete key
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Delete' && selectedShape) {
+        shapes = shapes.filter(s => s.id !== selectedShape.id);
+        selectedShape = null;
+        draw();
+        status('Shape deleted');
+      }
+    });
+
+    function selectShape(shape) {
+      selectedShape = shape;
+      sidebar.label.value = shape.label;
+      sidebar.width.value = shape.width;
+      sidebar.height.value = shape.height;
+      draw();
+    }
+
+    document.getElementById('update-shape').onclick = () => {
+      if (!selectedShape) { status('Select a shape first', true); return; }
+      selectedShape.label = sidebar.label.value;
+      selectedShape.width = parseInt(sidebar.width.value) || 100;
+      selectedShape.height = parseInt(sidebar.height.value) || 60;
+      draw();
+      status('Shape updated');
+    };
+
+    document.getElementById('delete-shape').onclick = () => {
+      if (!selectedShape) { status('Select a shape first', true); return; }
+      shapes = shapes.filter(s => s.id !== selectedShape.id);
+      selectedShape = null;
+      draw();
+      status('Shape deleted');
+    };
+
+    // File operations
+    async function loadDiagrams() {
+      const r = await fetch('/api/diagrams');
+      const j = await r.json();
+      const ul = document.getElementById('saved-list');
+      ul.innerHTML = '';
+      j.diagrams.forEach(name => {
+        const li = document.createElement('li');
+        li.innerHTML = `
+          <button style="width:calc(100% - 40px);text-align:left" onclick="loadDiagram('${name}')">${name}</button>
+          <button class="tool danger" style="width:35px;margin:4px 2px;padding:4px" onclick="deleteDiagram('${name}')">×</button>
+        `;
+        ul.appendChild(li);
+      });
+    }
+
+    async function saveDiagram() {
+      const name = sidebar.name.value || `diagram-${Date.now()}`;
+      const data = { shapes, connectors };
+      const r = await fetch(`/api/diagrams/${name}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      const j = await r.json();
+      status(`Saved: ${name}`);
+      loadDiagrams();
+    }
+
+    async function loadDiagram(name) {
+      const r = await fetch(`/api/diagrams/${name}`);
+      const j = await r.json();
+      shapes = j.shapes || [];
+      connectors = j.connectors || [];
+      sidebar.name.value = name;
+      draw();
+      status(`Loaded: ${name}`);
+    }
+
+    async function deleteDiagram(name) {
+      if (!confirm(`Delete ${name}?`)) return;
+      await fetch(`/api/diagrams/${name}`, { method: 'DELETE' });
+      status(`Deleted: ${name}`);
+      loadDiagrams();
+    }
+
+    document.getElementById('save-diagram').onclick = saveDiagram;
+    document.getElementById('load-diagram').onclick = loadDiagrams;
+    document.getElementById('clear-canvas').onclick = () => {
+      if (!confirm('Clear all?')) return;
+      shapes = [];
+      connectors = [];
+      selectedShape = null;
+      draw();
+      status('Canvas cleared');
+    };
+
+    document.getElementById('export-svg').onclick = async () => {
+      const name = sidebar.name.value || 'diagram';
+      const r = await fetch(`/api/diagrams/${name}/svg`);
+      if (!r.ok) { status('Save diagram first', true); return; }
+      const svg = await r.text();
+      const blob = new Blob([svg], { type: 'image/svg+xml' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${name}.svg`;
+      a.click();
+      status('Exported SVG');
+    };
+
+    document.getElementById('zoom-in').onclick = () => { zoom = Math.min(zoom + 0.2, 3); canvas.style.transform = `scale(${zoom})`; };
+    document.getElementById('zoom-out').onclick = () => { zoom = Math.max(zoom - 0.2, 0.5); canvas.style.transform = `scale(${zoom})`; };
+
+    function draw() {
+      canvas.innerHTML = '';
+
+      // Draw connectors
+      connectors.forEach((conn, idx) => {
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', conn.x1);
+        line.setAttribute('y1', conn.y1);
+        line.setAttribute('x2', conn.x2);
+        line.setAttribute('y2', conn.y2);
+        line.setAttribute('stroke', '#999');
+        line.setAttribute('stroke-width', '2');
+        line.setAttribute('class', 'connector');
+        canvas.appendChild(line);
+      });
+
+      // Draw shapes
+      shapes.forEach(shape => {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('data-shape-id', shape.id);
+        g.setAttribute('class', `shape ${selectedShape?.id === shape.id ? 'selected' : ''}`);
+
+        let elem;
+        if (shape.type === 'rect') {
+          elem = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          elem.setAttribute('x', shape.x);
+          elem.setAttribute('y', shape.y);
+          elem.setAttribute('width', shape.width);
+          elem.setAttribute('height', shape.height);
+          elem.setAttribute('rx', '8');
+        } else if (shape.type === 'circle') {
+          elem = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          elem.setAttribute('cx', shape.x + shape.width / 2);
+          elem.setAttribute('cy', shape.y + shape.height / 2);
+          elem.setAttribute('r', Math.min(shape.width, shape.height) / 2);
+        } else if (shape.type === 'diamond') {
+          elem = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+          const points = `${shape.x + shape.width/2},${shape.y} ${shape.x + shape.width},${shape.y + shape.height/2} ${shape.x + shape.width/2},${shape.y + shape.height} ${shape.x},${shape.y + shape.height/2}`;
+          elem.setAttribute('points', points);
+        }
+
+        elem.setAttribute('fill', shape.color);
+        elem.setAttribute('stroke', selectedShape?.id === shape.id ? '#0066cc' : '#333');
+        elem.setAttribute('stroke-width', selectedShape?.id === shape.id ? '3' : '2');
+        g.appendChild(elem);
+
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', shape.x + shape.width / 2);
+        text.setAttribute('y', shape.y + shape.height / 2 + 5);
+        text.setAttribute('text-anchor', 'middle');
+        text.setAttribute('class', 'shape-label');
+        text.setAttribute('fill', '#000');
+        text.textContent = shape.label;
+        g.appendChild(text);
+
+        g.onclick = () => selectShape(shape);
+        canvas.appendChild(g);
+      });
+    }
+
+    // Init
+    draw();
+    loadDiagrams();
+    status('Ready');
+    </script>
+  </body>
+</html>
