@@ -1,0 +1,191 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Ilograph Interactive</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { font-family: Arial, Helvetica, sans-serif; padding: 24px; background: #f5f5f5; }
+      h1 { color: #333; }
+      .panel { border: 1px solid #ddd; padding: 12px; margin-bottom: 12px; border-radius: 6px; background: white; }
+      .panel h3 { margin-top: 0; }
+      textarea { width: 100%; height: 80px; font-family: monospace; }
+      button { padding: 8px 12px; margin: 4px; background: #0066cc; color: white; border: none; border-radius: 4px; cursor: pointer; }
+      button:hover { background: #0052a3; }
+      button.secondary { background: #666; }
+      button.secondary:hover { background: #555; }
+      button.danger { background: #cc3333; }
+      button.danger:hover { background: #aa2222; }
+      input, select { padding: 8px; margin: 4px 0; display: block; width: 100%; }
+      label { display: block; font-weight: bold; margin-top: 8px; }
+      .resource-item { border: 1px solid #eee; padding: 8px; margin: 4px 0; border-radius: 4px; background: #fafafa; }
+      .resource-item button { margin: 4px 4px 4px 0; padding: 4px 8px; font-size: 12px; }
+      .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; }
+      .modal.active { display: flex; align-items: center; justify-content: center; }
+      .modal-content { background: white; padding: 20px; border-radius: 8px; max-width: 500px; width: 100%; }
+      .modal-content h3 { margin-top: 0; }
+      #nl-response, #status { max-height: 200px; overflow-y: auto; background: #f9f9f9; padding: 8px; border-radius: 4px; margin-top: 8px; white-space: pre-wrap; font-family: monospace; font-size: 12px; }
+      a { color: #0066cc; }
+    </style>
+  </head>
+  <body>
+    <h1>Ilograph Interactive</h1>
+
+    <div class="panel">
+      <h3>💬 Ask (natural language)</h3>
+      <textarea id="nl" placeholder="e.g. generate diagram, list services, how many resources, what is EC2"></textarea>
+      <button id="ask">Send</button>
+      <div id="nl-response"></div>
+    </div>
+
+    <div class="panel">
+      <h3>🎨 Diagrams</h3>
+      <button id="gen">Generate diagram (SVG+PNG)</button>
+      <a id="svg-link" href="/diagram.svg" target="_blank">Open SVG</a>
+      <a id="png-link" href="/diagram.png" target="_blank">Open PNG</a>
+      <div id="status"></div>
+    </div>
+
+    <div class="panel">
+      <h3>📋 Resources</h3>
+      <button id="load-res">Load all resources</button>
+      <button class="secondary" id="create-res">+ New resource</button>
+      <div id="resources"></div>
+    </div>
+
+    <!-- Modal for creating/editing resource -->
+    <div id="resourceModal" class="modal">
+      <div class="modal-content">
+        <h3 id="modalTitle">New Resource</h3>
+        <label>Name:
+          <input type="text" id="resName" required />
+        </label>
+        <label>Subtitle:
+          <input type="text" id="resSubtitle" />
+        </label>
+        <label>Color:
+          <input type="text" id="resColor" value="#CCCCCC" />
+        </label>
+        <label>Icon (optional):
+          <input type="text" id="resIcon" placeholder="e.g. AWS/SIC/EC2.svg" />
+        </label>
+        <button id="savRes">Save</button>
+        <button class="secondary" id="closeModal">Cancel</button>
+      </div>
+    </div>
+
+    <script>
+    const modal = document.getElementById('resourceModal');
+    const closeModal = () => { modal.classList.remove('active'); };
+    const openModal = () => { modal.classList.add('active'); };
+
+    async function postJson(url, data) {
+      const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+      return r.json();
+    }
+
+    async function putJson(url, data) {
+      const r = await fetch(url, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+      return r.json();
+    }
+
+    async function deleteJson(url) {
+      const r = await fetch(url, {method: 'DELETE'});
+      return r.json();
+    }
+
+    document.getElementById('ask').onclick = async () => {
+      const t = document.getElementById('nl').value;
+      if (!t) return;
+      document.getElementById('nl-response').innerText = 'Working...';
+      const res = await postJson('/api/nl', {text: t});
+      document.getElementById('nl-response').innerText = JSON.stringify(res, null, 2);
+      if (res.svg || res.png) {
+        document.getElementById('svg-link').href = res.svg || '/diagram.svg';
+        document.getElementById('png-link').href = res.png || '/diagram.png';
+      }
+    };
+
+    document.getElementById('gen').onclick = async () => {
+      document.getElementById('status').innerText = 'Generating...';
+      const r = await fetch('/api/generate', {method: 'POST', body: new URLSearchParams({png: 'true'})});
+      const j = await r.json();
+      document.getElementById('status').innerText = JSON.stringify(j, null, 2);
+    };
+
+    document.getElementById('load-res').onclick = async () => {
+      const r = await fetch('/api/resources');
+      const j = await r.json();
+      const div = document.getElementById('resources');
+      div.innerHTML = '';
+      j.forEach(res => {
+        const item = document.createElement('div');
+        item.className = 'resource-item';
+        item.innerHTML = `
+          <strong>${res.name}</strong> ${res.subtitle ? '— ' + res.subtitle : ''}
+          <br/><small style="color:#999">${res.color || '#ccc'}</small>
+          <br/>
+          <button class="secondary" onclick="editResource('${res.name}')">Edit</button>
+          <button class="danger" onclick="delResource('${res.name}')">Delete</button>
+        `;
+        div.appendChild(item);
+      });
+    };
+
+    document.getElementById('create-res').onclick = () => {
+      document.getElementById('modalTitle').innerText = 'New Resource';
+      document.getElementById('resName').value = '';
+      document.getElementById('resSubtitle').value = '';
+      document.getElementById('resColor').value = '#CCCCCC';
+      document.getElementById('resIcon').value = '';
+      document.getElementById('savRes').onclick = saveNewResource;
+      openModal();
+    };
+
+    document.getElementById('closeModal').onclick = closeModal;
+
+    async function saveNewResource() {
+      const name = document.getElementById('resName').value;
+      const subtitle = document.getElementById('resSubtitle').value;
+      const color = document.getElementById('resColor').value;
+      if (!name) { alert('Name is required'); return; }
+      const res = await postJson('/api/resources', {name, subtitle, color});
+      document.getElementById('status').innerText = JSON.stringify(res, null, 2);
+      closeModal();
+      document.getElementById('load-res').click();
+    }
+
+    async function editResource(name) {
+      // Simple edit: fetch, update inline
+      const r = await fetch('/api/resources');
+      const all = await r.json();
+      const res = all.find(x => x.name === name);
+      if (!res) return;
+      document.getElementById('modalTitle').innerText = `Edit: ${name}`;
+      document.getElementById('resName').value = name;
+      document.getElementById('resName').disabled = true;
+      document.getElementById('resSubtitle').value = res.subtitle || '';
+      document.getElementById('resColor').value = res.color || '#CCCCCC';
+      document.getElementById('resIcon').value = res.icon || '';
+      document.getElementById('savRes').onclick = async () => {
+        const upd = await putJson(`/api/resources/${name}`, {
+          subtitle: document.getElementById('resSubtitle').value,
+          color: document.getElementById('resColor').value,
+          icon: document.getElementById('resIcon').value
+        });
+        document.getElementById('status').innerText = JSON.stringify(upd, null, 2);
+        closeModal();
+        document.getElementById('load-res').click();
+      };
+      openModal();
+    }
+
+    async function delResource(name) {
+      if (!confirm(`Delete ${name}?`)) return;
+      const res = await deleteJson(`/api/resources/${name}`);
+      document.getElementById('status').innerText = JSON.stringify(res, null, 2);
+      document.getElementById('load-res').click();
+    }
+    </script>
+  </body>
+</html>

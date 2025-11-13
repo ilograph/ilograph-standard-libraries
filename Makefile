@@ -17,3 +17,6 @@ lint:
 
 clean:
 	rm -rf diagram.svg diagram.png diagrams
+
+serve:
+	$(PY) -m uvicorn app:app --reload --host 0.0.0.0 --port 8000

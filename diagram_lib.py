@@ -1,11 +1,15 @@
 """Reusable functions for generating diagrams from `aws.ilograph`."""
 from pathlib import Path
 import yaml
+from urllib.parse import quote
 
 WP = Path(__file__).resolve().parent
 SRC = WP / "aws.ilograph"
 OUT_SVG = WP / "diagram.svg"
 OUT_PNG = WP / "diagram.png"
+
+# Icon base URL (can be overridden)
+ICON_BASE_URL = "https://www.ilograph.com/icons"
 
 
 def load_resources(path=SRC):
@@ -32,7 +36,7 @@ def make_svg_for(region, services, instances, out_svg_path=OUT_SVG):
     rx = 12
     svg = []
     svg.append(f"<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}' viewBox='0 0 {w} {h}'>")
-    svg.append("<style>text{font-family:Arial,Helvetica,sans-serif;font-size:14px;} .title{font-weight:700;font-size:16px}</style>")
+    svg.append("<defs><style>text{font-family:Arial,Helvetica,sans-serif;font-size:14px;} .title{font-weight:700;font-size:16px}</style></defs>")
 
     # Region box (outer)
     r_x, r_y, r_w, r_h = 40, 40, w - 80, h - 80
